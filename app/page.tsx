@@ -336,11 +336,19 @@ function ResponseReview() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    void supabase?.from("profiles").select("*").eq("role", "patient").order("full_name")
-      .then(({ data, error }) => {
-        if (error) setStatus("Não foi possível carregar os pacientes.");
-        else setPatients(data as Profile[]);
-      });
+    async function loadPendingPatients() {
+      if (!supabase) return;
+      const { data: pending, error: responseError } = await supabase.from("responses")
+        .select("patient_id").is("feedback_at", null).order("submitted_at", { ascending: false });
+      if (responseError) return setStatus("Não foi possível carregar os retornos pendentes.");
+      const ids = [...new Set((pending ?? []).map(({ patient_id }) => patient_id))];
+      if (!ids.length) { setPatients([]); setStatus("Nenhum retorno pendente."); return; }
+      const { data, error } = await supabase.from("profiles").select("*")
+        .eq("role", "patient").in("id", ids).order("full_name");
+      if (error) setStatus("Não foi possível carregar os pacientes.");
+      else setPatients(data as Profile[]);
+    }
+    void loadPendingPatients();
   }, []);
 
   async function findResponses(patientId: string) {
@@ -352,7 +360,7 @@ function ResponseReview() {
     setBusy(true);
     const { data, error } = await supabase.from("responses")
       .select("id,submitted_at,feedback_at,assignments(forms(title)),answers(value,questions(title,position))")
-      .eq("patient_id", patientId).order("submitted_at", { ascending: false });
+      .eq("patient_id", patientId).is("feedback_at", null).order("submitted_at", { ascending: false });
     if (error) setStatus("Não foi possível carregar as respostas.");
     else {
       const rows = data as unknown as ReviewedResponse[];
@@ -390,9 +398,18 @@ function ResponseReview() {
     const { error } = await supabase.from("responses").update({ feedback_at: feedbackAt })
       .eq("id", response.id).select("id").single();
     if (error) setStatus("Não foi possível salvar o retorno. Tente novamente.");
-    else {
-      setResponses((rows) => rows.map((row) => row.id === response.id ? { ...row, feedback_at: feedbackAt } : row));
-      setStatus(done ? "Retorno marcado como feito." : "Retorno desmarcado.");
+    else if (done) {
+      const remaining = responses.filter((row) => row.id !== response.id);
+      setResponses(remaining);
+      setSelected(remaining[0]?.id ?? "");
+      if (!remaining.length) {
+        setPatients((rows) => rows.filter((patient) => patient.id !== patientId));
+        setPatientId("");
+      }
+      setStatus("Retorno marcado como feito e removido da fila.");
+    } else {
+      setResponses((rows) => rows.map((row) => row.id === response.id ? { ...row, feedback_at: null } : row));
+      setStatus("Retorno desmarcado.");
     }
     setSaving(false);
   }
@@ -556,6 +573,6 @@ export default function Home() {
   const hydrate = useCallback(async (userId: string) => { if (!supabase) return; const { data, error: profileError } = await supabase.from("profiles").select("id,full_name,email,phone,role,must_change_password,active").eq("id", userId).single(); if (profileError || !data) { setError("Seu perfil ainda não foi configurado."); return; } const next = data as Profile; if (!next.active) { await signOut(); setError("Este cadastro está inativo. Entre em contato com seu nutricionista."); return; } setError(""); setProfile(next); setView(next.role === "admin" ? "overview" : "checkin"); }, []);
   useEffect(() => { async function start() { if (!supabase) { setBooting(false); return; } const { data } = await supabase.auth.getSession(); if (data.session?.user) await hydrate(data.session.user.id); setBooting(false); } void start(); }, [hydrate]);
   async function logout() { await signOut(); setProfile(null); setError(""); }
-  const content = useMemo(() => { if (!profile) return null; if (view === "evolution") return <Evolution profile={profile}/>; if (profile.role === "admin") return view === "patients" ? <ManagePatients/> : view === "forms" ? <Forms profile={profile}/> : view === "feedback" ? <ResponseReview/> : <AdminOverview goForms={() => setView("forms")}/>; return <PatientCheckin profile={profile}/>; }, [profile, view]);
+  const content = useMemo(() => { if (!profile || profile.must_change_password) return null; if (view === "evolution") return <Evolution profile={profile}/>; if (profile.role === "admin") return view === "patients" ? <ManagePatients/> : view === "forms" ? <Forms profile={profile}/> : view === "feedback" ? <ResponseReview/> : <AdminOverview goForms={() => setView("forms")}/>; return <PatientCheckin profile={profile}/>; }, [profile, view]);
   if (booting) return <Loading/>; if (!profile) return <><Login onSuccess={hydrate}/>{error && <div className="globalError">{error}</div>}</>; return <Shell profile={profile} view={view} setView={setView} logout={logout} openPassword={() => setEditingPassword(true)}>{content}{(profile.must_change_password || editingPassword) && <PasswordDialog profile={profile} onClose={profile.must_change_password ? undefined : () => setEditingPassword(false)} onDone={() => { setProfile({ ...profile, must_change_password: false }); setEditingPassword(false); }}/>}</Shell>;
 }
