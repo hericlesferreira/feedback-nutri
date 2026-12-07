@@ -52,7 +52,7 @@ Com o projeto conectado ao GitHub em Workers Builds:
 - comando de deploy: `npx wrangler deploy --config dist/server/wrangler.json`
 - branch de produção: `main`
 
-Adicione as duas variáveis públicas do Supabase nas configurações de build do Worker. O domínio sugerido é `feedback.clinicagirlaneferreira.com.br`.
+Adicione as duas variáveis públicas do Supabase nas configurações de build do Worker. O domínio de produção é `feedback.nutrihericles.com.br`.
 
 ## Verificações
 

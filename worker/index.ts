@@ -14,6 +14,7 @@ const worker = {
       headers.set("Strict-Transport-Security", "max-age=86400");
     }
     if (headers.get("Content-Type")?.includes("text/html")) {
+      headers.set("X-Robots-Tag", "noindex");
       headers.set("Content-Security-Policy", "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'");
       headers.set("Content-Security-Policy-Report-Only", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://pzjagveajiyjlloawiiu.supabase.co");
     }
